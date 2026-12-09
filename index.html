@@ -192,6 +192,18 @@
     .feedback-note{margin-top:10px; font-size:12px; line-height:1.45; color:var(--muted)}
     .feedback-card .primary{width:100%; margin-top:16px}
 
+    .reflection-prompt{margin-top:12px; font-size:19px; line-height:1.35; font-weight:900;}
+    .reflection-help{margin-top:8px; font-size:14px; line-height:1.55; color:var(--muted);}
+    .reflection-input{width:100%; min-height:118px; resize:vertical; margin-top:14px; padding:14px 15px; border-radius:18px; border:1px solid rgba(216,167,79,.36); outline:none; background:rgba(255,252,247,.94); color:var(--ink); font:inherit; font-size:16px; line-height:1.55; box-shadow:inset 0 1px 0 rgba(255,255,255,.7);}
+    .reflection-input:focus{border-color:rgba(201,75,55,.6); box-shadow:0 0 0 3px rgba(201,75,55,.08)}
+    .reflection-error{min-height:20px; margin-top:7px; font-size:13px; color:var(--red2); font-weight:700;}
+    .compare-box{margin-top:14px; display:grid; gap:10px;}
+    .compare-item{padding:13px 14px; border-radius:17px; border:1px solid rgba(216,167,79,.25); background:rgba(255,252,247,.72);}
+    .compare-item.you{border-color:rgba(201,75,55,.28); background:rgba(201,75,55,.05)}
+    .compare-item b{display:block; margin-bottom:5px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--red2)}
+    .summary-thought{margin-top:7px; padding-top:7px; border-top:1px dashed rgba(216,167,79,.35); color:var(--muted); font-size:14px; line-height:1.5}
+    .summary-thought strong{color:var(--ink)}
+
     @media (max-width:380px){
       .scene{padding-inline:16px}
       .title{font-size:26px}
@@ -374,7 +386,7 @@ function renderChoices(stageName){
 function openFeedback(stageName, key){
   const cfg = stages[stageName];
   const choice = cfg.choices.find(c => c.key === key);
-  state[stageName] = { key, text: choice.text, title: choice.title };
+  state[stageName] = { key, text: choice.text, title: choice.title, reflection: '' };
   document.querySelectorAll(`[data-stage="${stageName}"]`).forEach(btn => btn.disabled = true);
   const selected = document.querySelector(`[data-stage="${stageName}"][data-key="${key}"]`);
   if(selected) selected.classList.add('selected');
@@ -383,14 +395,51 @@ function openFeedback(stageName, key){
   fb.innerHTML = `
     <div class="feedback-card" role="dialog" aria-modal="true" aria-live="polite">
       <div class="feedback-orbit" aria-hidden="true"></div>
-      <div class="feedback-title">Một nhịp nhìn lại</div>
+      <div class="feedback-title">Trước khi xem gợi ý</div>
+      <div class="feedback-text">Bạn đã chọn: ${choice.text}</div>
+      <div class="reflection-prompt">Bạn nghĩ gì khi chọn hành động theo phương án này?</div>
+      <div class="reflection-help">Viết đúng suy nghĩ xuất hiện trong đầu bạn lúc đó. Không cần viết hay hoặc “đúng tâm lý”.</div>
+      <textarea class="reflection-input" id="reflection-${stageName}" placeholder="Ví dụ: Mình nghĩ nếu không phản ứng ngay thì..." maxlength="500"></textarea>
+      <div class="reflection-error" id="reflection-error-${stageName}" aria-live="polite"></div>
+      <button class="primary" data-reveal="${stageName}" data-key="${key}">Xem gợi ý để so sánh →</button>
+    </div>`;
+  setTimeout(() => {
+    fb.classList.add('show');
+    const input = document.getElementById(`reflection-${stageName}`);
+    if(input) setTimeout(() => input.focus(), 220);
+  }, 160);
+}
+
+function revealInterpretation(stageName, key){
+  const cfg = stages[stageName];
+  const choice = cfg.choices.find(c => c.key === key);
+  const input = document.getElementById(`reflection-${stageName}`);
+  const error = document.getElementById(`reflection-error-${stageName}`);
+  const reflection = input ? input.value.trim() : '';
+  if(!reflection){
+    if(error) error.textContent = 'Bạn ghi lại một suy nghĩ ngắn trước khi xem gợi ý nha.';
+    if(input) input.focus();
+    return;
+  }
+  state[stageName].reflection = reflection;
+  const fb = document.getElementById(cfg.feedback);
+  fb.innerHTML = `
+    <div class="feedback-card" role="dialog" aria-modal="true" aria-live="polite">
+      <div class="feedback-orbit" aria-hidden="true"></div>
+      <div class="feedback-title">So sánh hai cách hiểu</div>
       <div class="feedback-text">${choice.title}</div>
-      <div class="feedback-mechanism"><b>Cơ chế có thể đứng phía sau</b><div>${choice.mechanism}</div></div>
-      <div class="feedback-thought"><b>Một suy nghĩ có thể đi kèm</b><div>${choice.thought}</div></div>
+      <div class="compare-box">
+        <div class="compare-item you"><b>Suy nghĩ bạn vừa ghi</b><div>${escapeHTML(reflection)}</div></div>
+        <div class="compare-item"><b>Cơ chế có thể đứng phía sau</b><div>${choice.mechanism}</div></div>
+        <div class="compare-item"><b>Một suy nghĩ gợi ý để đối chiếu</b><div>${choice.thought}</div></div>
+      </div>
       <div class="feedback-note">${choice.sub}</div>
       <button class="primary" data-next="${cfg.next}">${cfg.nextLabel}</button>
     </div>`;
-  setTimeout(() => fb.classList.add('show'), 220);
+}
+
+function escapeHTML(value){
+  return value.replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch]));
 }
 
 function closeAllFeedback(){
@@ -403,7 +452,7 @@ function renderSummary(){
   const root = document.getElementById('summary');
   root.innerHTML = Object.keys(names).map(k => {
     const picked = state[k];
-    return `<div class="pill"><div class="chip" style="width:26px;height:26px;font-size:12px">${picked?picked.key:'?'}</div><div><b>${names[k]}</b><div>${picked ? picked.text : 'Chưa chọn.'}</div></div></div>`;
+    return `<div class="pill"><div class="chip" style="width:26px;height:26px;font-size:12px">${picked?picked.key:'?'}</div><div><b>${names[k]}</b><div>${picked ? picked.text : 'Chưa chọn.'}</div>${picked && picked.reflection ? `<div class="summary-thought"><strong>Suy nghĩ của bạn:</strong> ${escapeHTML(picked.reflection)}</div>` : ''}</div></div>`;
   }).join('');
 }
 
@@ -414,6 +463,8 @@ document.addEventListener('click', (e) => {
   if(go){ closeAllFeedback(); showScene(go.dataset.go); return; }
   const ch = e.target.closest('.choice');
   if(ch){ openFeedback(ch.dataset.stage, ch.dataset.key); return; }
+  const reveal = e.target.closest('[data-reveal]');
+  if(reveal){ revealInterpretation(reveal.dataset.reveal, reveal.dataset.key); return; }
   const next = e.target.closest('[data-next]');
   if(next){
     const target = next.dataset.next;
